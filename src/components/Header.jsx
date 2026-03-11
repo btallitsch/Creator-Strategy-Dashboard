@@ -1,6 +1,6 @@
 // src/components/Header.jsx
 import { Zap, LogOut } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../hooks/useAuth.jsx';
 
 /**
  * Top navigation bar.

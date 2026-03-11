@@ -1,7 +1,7 @@
 // src/App.jsx
 // Root component. Handles auth state gating and composes all views.
 
-import { useAuth } from './hooks/useAuth';
+import { useAuth } from './hooks/useAuth.jsx';
 import { useDashboard } from './hooks/useDashboard';
 import Header from './components/Header';
 import MetricsStrip from './components/MetricsStrip';

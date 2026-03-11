@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import { Zap, Mail, Lock, User, Eye, EyeOff, ArrowLeft } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
+import { useAuth } from '../hooks/useAuth.jsx';
 
 // ── Google icon SVG ──────────────────────────────────────────
 function GoogleIcon() {
