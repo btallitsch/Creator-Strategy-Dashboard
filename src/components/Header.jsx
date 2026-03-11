@@ -1,16 +1,23 @@
 // src/components/Header.jsx
-import { Zap } from 'lucide-react';
+import { Zap, LogOut } from 'lucide-react';
+import { useAuth } from '../hooks/useAuth';
 
 /**
  * Top navigation bar.
- * @param {{ activeTab: string, onTabChange: (tab: string) => void }} props
+ * @param {{ activeTab: string, onTabChange: (tab: string) => void, user: object }} props
  */
-export default function Header({ activeTab, onTabChange }) {
+export default function Header({ activeTab, onTabChange, user }) {
+  const { signOut } = useAuth();
+
   const tabs = [
     { id: 'experiments', label: 'Experiments' },
     { id: 'strategy',    label: 'Strategy'    },
     { id: 'analytics',   label: 'Analytics'   },
   ];
+
+  const initials = user?.displayName
+    ? user.displayName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+    : user?.email?.[0]?.toUpperCase() || '?';
 
   return (
     <header style={{
@@ -71,16 +78,49 @@ export default function Header({ activeTab, onTabChange }) {
           ))}
         </nav>
 
-        {/* Right slot — future: user avatar / settings */}
-        <div style={{ width: 120, display: 'flex', justifyContent: 'flex-end' }}>
-          <div style={{
+        {/* User info + sign out */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+          {/* Avatar */}
+          {user?.photoURL ? (
+            <img
+              src={user.photoURL}
+              alt="avatar"
+              style={{ width: 28, height: 28, borderRadius: '50%', border: '1px solid var(--border)' }}
+            />
+          ) : (
+            <div style={{
+              width: 28, height: 28, borderRadius: '50%',
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center',
+              fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--amber)',
+            }}>
+              {initials}
+            </div>
+          )}
+
+          {/* Name / email */}
+          <span style={{
             fontFamily: 'var(--font-mono)',
             fontSize: 10,
-            color: 'var(--text-muted)',
-            letterSpacing: '0.06em',
+            color: 'var(--text-secondary)',
+            maxWidth: 120,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
           }}>
-            v1.0.0
-          </div>
+            {user?.displayName || user?.email || ''}
+          </span>
+
+          {/* Sign out */}
+          <button
+            className="btn btn-ghost"
+            style={{ padding: '5px 8px', gap: 5 }}
+            onClick={signOut}
+            title="Sign out"
+          >
+            <LogOut size={13} />
+          </button>
         </div>
       </div>
     </header>

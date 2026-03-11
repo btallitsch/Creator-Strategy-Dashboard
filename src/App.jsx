@@ -1,6 +1,7 @@
 // src/App.jsx
-// Root component. Composes all views and passes state from useDashboard hook.
+// Root component. Handles auth state gating and composes all views.
 
+import { useAuth } from './hooks/useAuth';
 import { useDashboard } from './hooks/useDashboard';
 import Header from './components/Header';
 import MetricsStrip from './components/MetricsStrip';
@@ -9,42 +10,69 @@ import ExperimentModal from './components/ExperimentModal';
 import ExperimentDetailPanel from './components/ExperimentDetailPanel';
 import StrategyView from './components/StrategyView';
 import AnalyticsView from './components/AnalyticsView';
+import AuthScreen from './components/AuthScreen';
+import { Zap, AlertCircle } from 'lucide-react';
 
-export default function App() {
+function LoadingScreen({ message = 'Loading…' }) {
+  return (
+    <div style={{
+      minHeight: '100vh',
+      display: 'flex', flexDirection: 'column',
+      alignItems: 'center', justifyContent: 'center',
+      gap: 16,
+    }}>
+      <div style={{
+        width: 44, height: 44,
+        borderRadius: 10,
+        background: 'var(--amber)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        animation: 'pulse-dot 1.5s ease-in-out infinite',
+      }}>
+        <Zap size={20} color="#0b0d11" strokeWidth={2.5} />
+      </div>
+      <p style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--text-muted)', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+        {message}
+      </p>
+    </div>
+  );
+}
+
+function ErrorBanner({ message }) {
+  return (
+    <div style={{
+      padding: '10px 16px',
+      background: 'var(--red-dim)',
+      borderBottom: '1px solid rgba(239,68,68,0.3)',
+      display: 'flex', alignItems: 'center', gap: 8,
+      fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--red)',
+    }}>
+      <AlertCircle size={13} />
+      {message}
+    </div>
+  );
+}
+
+function Dashboard({ user }) {
   const {
-    // Data
-    filteredExperiments,
-    strategies,
-    growthData,
-    stats,
-    activeStrategy,
-    // UI state
+    experiments, filteredExperiments, strategies, growthData,
+    stats, activeStrategy, dbLoading, dbError,
     activeTab, setActiveTab,
     filters, setFilter, resetFilters,
     showExperimentModal, openNewExperiment, closeExperimentModal,
-    showStrategyModal, setShowStrategyModal,
     editingExperiment, openEditExperiment,
     selectedExperiment, setSelectedExperiment,
-    // Actions
-    addExperiment,
-    updateExperiment,
-    deleteExperiment,
-    addStrategy,
-    setActiveStrategyById,
-    experiments,
-  } = useDashboard();
+    addExperiment, updateExperiment, deleteExperiment,
+    addStrategy, setActiveStrategyById,
+  } = useDashboard(user.uid);
+
+  if (dbLoading) return <LoadingScreen message="Loading your data…" />;
 
   return (
     <div className="app-shell">
-      {/* ── Sticky header with tab navigation ── */}
-      <Header activeTab={activeTab} onTabChange={setActiveTab} />
-
-      {/* ── Main scrollable content ── */}
+      <Header activeTab={activeTab} onTabChange={setActiveTab} user={user} />
+      {dbError && <ErrorBanner message={dbError} />}
       <main className="main-content">
-        {/* Always-visible KPI strip */}
         <MetricsStrip stats={stats} activeStrategy={activeStrategy} />
-
-        {/* Tab views */}
         {activeTab === 'experiments' && (
           <ExperimentGrid
             experiments={filteredExperiments}
@@ -55,7 +83,6 @@ export default function App() {
             onSelectExperiment={setSelectedExperiment}
           />
         )}
-
         {activeTab === 'strategy' && (
           <StrategyView
             strategies={strategies}
@@ -64,18 +91,10 @@ export default function App() {
             onSetActive={setActiveStrategyById}
           />
         )}
-
         {activeTab === 'analytics' && (
-          <AnalyticsView
-            growthData={growthData}
-            experiments={experiments}
-          />
+          <AnalyticsView growthData={growthData} experiments={experiments} />
         )}
       </main>
-
-      {/* ── Portals / Overlays ── */}
-
-      {/* Experiment detail panel (slide-in) */}
       {selectedExperiment && (
         <ExperimentDetailPanel
           experiment={selectedExperiment}
@@ -85,8 +104,6 @@ export default function App() {
           onClose={() => setSelectedExperiment(null)}
         />
       )}
-
-      {/* Add / Edit experiment modal */}
       {showExperimentModal && (
         <ExperimentModal
           experiment={editingExperiment}
@@ -97,4 +114,11 @@ export default function App() {
       )}
     </div>
   );
+}
+
+export default function App() {
+  const { status, user } = useAuth();
+  if (status === 'loading')         return <LoadingScreen message="Authenticating…" />;
+  if (status === 'unauthenticated') return <AuthScreen />;
+  return <Dashboard user={user} />;
 }

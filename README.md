@@ -8,11 +8,13 @@ Stop relying on intuition. Log experiments, track results, link them to strategi
 
 ## Features
 
+- **Auth** — Email/password sign-up & sign-in, Google OAuth, password reset
+- **Per-user data** — Each creator's experiments and strategies are fully private
 - **Experiment Tracker** — Log experiments with hypothesis, platform, category, status, and results
 - **Strategy Timeline** — Record strategy changes and see which experiments belong to each phase
 - **Analytics** — Visualise follower growth, engagement rate, monthly views, and experiment outcomes by platform
-- **Filtering** — Search, filter by status and platform across all experiments
-- **Responsive** — Works on desktop and mobile
+- **Real-time sync** — Firestore onSnapshot listeners keep data live across tabs/devices
+- **Seed data** — New accounts get sample data to explore the app immediately
 
 ---
 
@@ -21,47 +23,80 @@ Stop relying on intuition. Log experiments, track results, link them to strategi
 | Layer      | Choice                        |
 |------------|-------------------------------|
 | Framework  | React 18 (Vite)               |
+| Auth       | Firebase Authentication (email + Google) |
+| Database   | Cloud Firestore               |
 | Charts     | Recharts                      |
 | Icons      | Lucide React                  |
-| Fonts      | DM Serif Display + IBM Plex Mono + DM Sans (Google Fonts) |
-| Styling    | Plain CSS with design tokens (no framework dependency) |
-| State      | React hooks only (`useState`, `useMemo`, `useCallback`) |
+| Fonts      | DM Serif Display + IBM Plex Mono + DM Sans |
+| Styling    | Plain CSS with design tokens  |
+| State      | React hooks + Firestore real-time listeners |
 
 ---
 
-## Project Structure
+## Firebase Setup (Required)
+
+### 1. Create a Firebase project
+
+1. Go to [console.firebase.google.com](https://console.firebase.google.com)
+2. Click **Add project** → follow the wizard
+3. On the project dashboard, click **</>** (Web) to register your app
+4. Copy the `firebaseConfig` values shown
+
+### 2. Enable Authentication
+
+In Firebase Console → **Authentication** → **Sign-in method**:
+- Enable **Email/Password**
+- Enable **Google** (set a support email when prompted)
+
+### 3. Create Firestore database
+
+In Firebase Console → **Firestore Database** → **Create database**:
+- Choose **Start in production mode**
+- Select a region close to your users
+
+### 4. Set Firestore security rules
+
+In Firestore → **Rules**, replace the default with:
 
 ```
-src/
-├── components/
-│   ├── Header.jsx                # Sticky nav + tab switcher
-│   ├── MetricsStrip.jsx          # KPI cards (always visible)
-│   ├── ExperimentGrid.jsx        # Filter bar + card grid
-│   ├── ExperimentCard.jsx        # Individual experiment card
-│   ├── ExperimentModal.jsx       # Add / Edit experiment form
-│   ├── ExperimentDetailPanel.jsx # Slide-in detail view
-│   ├── StrategyView.jsx          # Strategy timeline tab
-│   ├── AnalyticsView.jsx         # Charts tab
-│   └── StatusBadge.jsx           # Reusable status pill
-├── hooks/
-│   └── useDashboard.js           # All state + business logic
-├── data/
-│   └── initialData.js            # Seed data + constants
-├── utils/
-│   └── helpers.js                # Pure utility functions
-├── App.jsx                       # Root: wires all components together
-├── main.jsx                      # React entry point
-└── index.css                     # Design tokens + global styles
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each user can only read/write their own data
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
 ```
 
-**Architecture rule:** Components are pure UI. All state and logic lives in `useDashboard.js`. Utility functions are pure and importable anywhere.
+Click **Publish**.
+
+### 5. Configure environment variables
+
+```bash
+cp .env.example .env
+```
+
+Open `.env` and fill in your values from step 1:
+
+```
+VITE_FIREBASE_API_KEY=AIzaSy...
+VITE_FIREBASE_AUTH_DOMAIN=your-project-id.firebaseapp.com
+VITE_FIREBASE_PROJECT_ID=your-project-id
+VITE_FIREBASE_STORAGE_BUCKET=your-project-id.appspot.com
+VITE_FIREBASE_MESSAGING_SENDER_ID=123456789012
+VITE_FIREBASE_APP_ID=1:123456789012:web:abc123def456
+```
+
+> **Never commit `.env` to git.** It's already in `.gitignore`.
 
 ---
 
 ## Getting Started
 
 ```bash
-# Install dependencies
+# Install dependencies (includes firebase)
 npm install
 
 # Start dev server
@@ -69,50 +104,66 @@ npm run dev
 
 # Build for production
 npm run build
-
-# Preview production build
-npm run preview
 ```
 
 ---
 
-## Extending the App
+## Project Structure
 
-### Add a new field to experiments
-1. Add the field to `EMPTY_FORM` in `ExperimentModal.jsx`
-2. Add a form input inside the modal body
-3. Display it in `ExperimentCard.jsx` or `ExperimentDetailPanel.jsx`
-4. Update the `Experiment` typedef in `useDashboard.js`
-
-### Add persistence (localStorage)
-In `useDashboard.js`, replace `useState(initialExperiments)` with:
-```js
-const [experiments, setExperiments] = useState(() => {
-  const saved = localStorage.getItem('csd-experiments');
-  return saved ? JSON.parse(saved) : initialExperiments;
-});
-// Then add a useEffect to persist on change:
-useEffect(() => {
-  localStorage.setItem('csd-experiments', JSON.stringify(experiments));
-}, [experiments]);
+```
+src/
+├── firebase/
+│   ├── config.js       # Firebase app init (reads from env vars)
+│   ├── auth.js         # Pure auth helpers (signUp, signIn, Google, reset)
+│   └── firestore.js    # Firestore CRUD + real-time subscriptions
+├── hooks/
+│   ├── useAuth.js      # Auth context + provider + consumer hook
+│   └── useDashboard.js # Dashboard state backed by Firestore listeners
+├── components/
+│   ├── AuthScreen.jsx              # Login / signup / reset UI
+│   ├── Header.jsx                  # Nav + user avatar + sign-out
+│   ├── MetricsStrip.jsx            # KPI cards
+│   ├── ExperimentGrid.jsx          # Filter bar + card grid
+│   ├── ExperimentCard.jsx          # Single experiment tile
+│   ├── ExperimentModal.jsx         # Add/edit form
+│   ├── ExperimentDetailPanel.jsx   # Slide-in detail
+│   ├── StrategyView.jsx            # Strategy timeline
+│   ├── AnalyticsView.jsx           # Charts
+│   └── StatusBadge.jsx             # Status pill
+├── data/
+│   └── initialData.js  # Seed data + platform/category constants
+├── utils/
+│   └── helpers.js      # Pure utility functions
+├── App.jsx             # Root — auth gate → LoadingScreen | AuthScreen | Dashboard
+├── main.jsx            # Entry — wraps with <AuthProvider>
+└── index.css           # Design tokens + global styles
 ```
 
-### Add a new chart
-Add your data transformation in `AnalyticsView.jsx` and drop in a new Recharts component.
+### Data model (Firestore)
+
+```
+users/
+  {uid}/
+    experiments/
+      {experimentId}   → { title, hypothesis, platform, category, status, startDate, endDate, result, strategyId, createdAt }
+    strategies/
+      {strategyId}     → { title, description, startDate, active, createdAt }
+    growth/
+      {monthId}        → { month, followers, engagement, views, index }
+```
 
 ---
 
 ## Design Tokens
 
-All colours, fonts, spacing, and shadows are defined as CSS variables in `src/index.css`:
+All colours, fonts, and shadows live in `src/index.css` as CSS variables:
 
 ```css
---bg-primary, --bg-card, --bg-elevated   /* backgrounds */
---amber, --green, --red, --blue          /* accent colours */
---font-display, --font-mono, --font-sans /* type scale */
+--amber          /* primary accent */
+--bg-primary     /* page background */
+--font-display   /* DM Serif Display */
+--font-mono      /* IBM Plex Mono */
 ```
-
-Change these to rebrand the entire app instantly.
 
 ---
 

@@ -1,10 +1,22 @@
 // src/hooks/useDashboard.js
 // Central state management hook for the Creator Strategy Dashboard.
 // All business logic lives here; components are pure UI.
+// Data is persisted in Firestore under users/{uid}/... and kept in sync
+// via real-time onSnapshot listeners.
 
-import { useState, useCallback, useMemo } from 'react';
-import { initialExperiments, initialStrategies, initialGrowthData } from '../data/initialData';
-import { generateId, computeStats, filterExperiments, sortByRecent } from '../utils/helpers';
+import { useState, useCallback, useMemo, useEffect } from 'react';
+import { initialGrowthData } from '../data/initialData';
+import { computeStats, filterExperiments, sortByRecent } from '../utils/helpers';
+import {
+  subscribeExperiments,
+  subscribeStrategies,
+  subscribeGrowthData,
+  addExperimentDoc,
+  updateExperimentDoc,
+  deleteExperimentDoc,
+  addStrategyDoc,
+  setActiveStrategyDoc,
+} from '../firebase/firestore';
 
 /**
  * @typedef {Object} Experiment
@@ -40,11 +52,16 @@ import { generateId, computeStats, filterExperiments, sortByRecent } from '../ut
 
 const DEFAULT_FILTERS = { status: 'all', platform: 'all', search: '' };
 
-export function useDashboard() {
-  // ── Core state ──────────────────────────────────────────────
-  const [experiments, setExperiments] = useState(initialExperiments);
-  const [strategies, setStrategies] = useState(initialStrategies);
-  const [growthData] = useState(initialGrowthData);
+/**
+ * @param {string} uid - The authenticated user's Firebase UID.
+ */
+export function useDashboard(uid) {
+  // ── Remote data (Firestore) ──────────────────────────────────
+  const [experiments, setExperiments] = useState([]);
+  const [strategies,  setStrategies]  = useState([]);
+  const [growthData,  setGrowthData]  = useState(initialGrowthData);
+  const [dbLoading,   setDbLoading]   = useState(true);
+  const [dbError,     setDbError]     = useState(null);
 
   // ── UI state ────────────────────────────────────────────────
   const [activeTab, setActiveTab] = useState('experiments');
@@ -53,6 +70,50 @@ export function useDashboard() {
   const [showStrategyModal, setShowStrategyModal] = useState(false);
   const [editingExperiment, setEditingExperiment] = useState(null);
   const [selectedExperiment, setSelectedExperiment] = useState(null);
+
+  // ── Subscribe to Firestore collections ───────────────────────
+  useEffect(() => {
+    if (!uid) return;
+
+    setDbLoading(true);
+    const onError = (err) => {
+      console.error('[Firestore]', err);
+      setDbError('Failed to load data. Please refresh.');
+      setDbLoading(false);
+    };
+
+    let expLoaded = false;
+    let stratLoaded = false;
+    let growthLoaded = false;
+
+    const checkDone = () => {
+      if (expLoaded && stratLoaded && growthLoaded) setDbLoading(false);
+    };
+
+    const unsubExp = subscribeExperiments(uid, (data) => {
+      setExperiments(data);
+      expLoaded = true;
+      checkDone();
+    }, onError);
+
+    const unsubStrat = subscribeStrategies(uid, (data) => {
+      setStrategies(data);
+      stratLoaded = true;
+      checkDone();
+    }, onError);
+
+    const unsubGrowth = subscribeGrowthData(uid, (data) => {
+      if (data.length > 0) setGrowthData(data);
+      growthLoaded = true;
+      checkDone();
+    }, onError);
+
+    return () => {
+      unsubExp();
+      unsubStrat();
+      unsubGrowth();
+    };
+  }, [uid]);
 
   // ── Derived data ────────────────────────────────────────────
   const stats = useMemo(() => computeStats(experiments), [experiments]);
@@ -68,42 +129,31 @@ export function useDashboard() {
   );
 
   // ── Experiment CRUD ─────────────────────────────────────────
-  const addExperiment = useCallback((data) => {
-    const newExp = {
-      ...data,
-      id: generateId('exp'),
-      createdAt: new Date().toISOString(),
-    };
-    setExperiments(prev => [newExp, ...prev]);
+  const addExperiment = useCallback(async (data) => {
+    await addExperimentDoc(uid, data);
     setShowExperimentModal(false);
-  }, []);
+  }, [uid]);
 
-  const updateExperiment = useCallback((id, data) => {
-    setExperiments(prev =>
-      prev.map(e => (e.id === id ? { ...e, ...data } : e)),
-    );
+  const updateExperiment = useCallback(async (id, data) => {
+    await updateExperimentDoc(uid, id, data);
     setEditingExperiment(null);
     setSelectedExperiment(null);
-  }, []);
+  }, [uid]);
 
-  const deleteExperiment = useCallback((id) => {
-    setExperiments(prev => prev.filter(e => e.id !== id));
+  const deleteExperiment = useCallback(async (id) => {
+    await deleteExperimentDoc(uid, id);
     setSelectedExperiment(null);
-  }, []);
+  }, [uid]);
 
   // ── Strategy CRUD ────────────────────────────────────────────
-  const addStrategy = useCallback((data) => {
-    // New strategy becomes the active one; deactivate others
-    setStrategies(prev => [
-      ...prev.map(s => ({ ...s, active: false })),
-      { ...data, id: generateId('strat'), active: true, createdAt: new Date().toISOString() },
-    ]);
+  const addStrategy = useCallback(async (data) => {
+    await addStrategyDoc(uid, data);
     setShowStrategyModal(false);
-  }, []);
+  }, [uid]);
 
-  const setActiveStrategyById = useCallback((id) => {
-    setStrategies(prev => prev.map(s => ({ ...s, active: s.id === id })));
-  }, []);
+  const setActiveStrategyById = useCallback(async (id) => {
+    await setActiveStrategyDoc(uid, id);
+  }, [uid]);
 
   // ── Filter helpers ───────────────────────────────────────────
   const setFilter = useCallback((key, value) => {
@@ -137,6 +187,8 @@ export function useDashboard() {
     growthData,
     stats,
     activeStrategy,
+    dbLoading,
+    dbError,
     // UI state
     activeTab, setActiveTab,
     filters, setFilter, resetFilters,
